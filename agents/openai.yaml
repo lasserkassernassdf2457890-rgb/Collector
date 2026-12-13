@@ -1,4 +1,4 @@
 interface:
-  display_name: "电商素材采集助手"
+  display_name: "Collector"
   short_description: "只需提供关键词或收藏组和数量，自动静音选片、查重和归档"
-  default_prompt: "$video-batch-download-ego 怎么用？给我平台搜索和收藏分组的两条短指令。"
+  default_prompt: "$collector 怎么用？给我平台搜索和收藏分组的两条短指令。"

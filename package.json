@@ -1,6 +1,6 @@
 {
-  "name": "video-batch-download-ego",
-  "version": "4.0.0-ego.2",
+  "name": "collector",
+  "version": "4.0.0-ego.3",
   "private": true,
   "type": "module",
   "description": "Video collection for Codex with optional Ego browser integration",

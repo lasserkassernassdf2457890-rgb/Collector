@@ -1,6 +1,8 @@
 # 安装和完成提示
 
-安装仓库根目录，保留目录名 `video-batch-download-ego`。使用 Codex 安装器时指定 `--path . --name video-batch-download-ego`。更新已有安装前保留本地改动，不覆盖用户数据。安装目标是用户技能目录。
+将仓库根目录安装到用户技能目录下的 `collector`。使用 Codex 安装器时指定 `--repo lasserkassernassdf2457890-rgb/Collector --path . --name collector`。
+
+更新时先核对已有的 `collector` 或旧版 `video-batch-download-ego`。备份本地改动，在技能目录外验证新版后再切换，只保留一个 Collector 入口。保留用户数据，不动独立安装的 `video-batch-download`。
 
 在安装后的技能目录检查 Node.js 20 以上、npm、FFmpeg、ffprobe 和 Ego 浏览器命令。缺少依赖时在已授权范围内安装。Windows 上若 PowerShell 限制 npm 脚本，使用 npm.cmd。只下载视频不需要安装转录模型。
 
