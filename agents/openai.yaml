@@ -1,0 +1,4 @@
+interface:
+  display_name: "电商素材采集助手"
+  short_description: "用 Codex 选取电商实拍视频，按作品查重并整理来源清单"
+  default_prompt: "用 $video-batch-download-ego 按我指定的平台、商品和数量采集实拍视频。"

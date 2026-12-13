@@ -1,0 +1,19 @@
+{
+  "name": "video-batch-download-ego",
+  "version": "4.0.0-ego.1",
+  "private": true,
+  "type": "module",
+  "description": "Video collection for Codex with optional Ego browser integration",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "download": "node scripts/download.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright": "^1.53.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
