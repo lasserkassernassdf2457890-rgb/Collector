@@ -8,7 +8,7 @@ const { muteEgoPage, runWithEgo } = await import(
   pathToFileURL(技能安装绝对路径 + "/scripts/ego-xhs.mjs").href
 );
 await muteEgoPage(page);
-// 先在这个受控页面搜索并逐条静音预览，保留选中的原帖信息。
+// 静音预览合格后，趁原帖仍打开就交给适配器，优先处理当前页。
 const result = await runWithEgo({
   page,
   targets,     // 每项为 { id, url, author }
@@ -20,5 +20,9 @@ console.log(result.exitCode, result.summary?.completed, result.skipped, result.n
 ```
 
 完整链接取自打开笔记后的地址栏，路径为 `/explore/<24位笔记ID>`。保留原参数，只在本机处理。作者取页面昵称。每批少量处理，防止临时链接过期。适配器只使用对应笔记的播放器实际请求，支持单文件和音画分离。页面结构变化可能导致解析失败。视频播放进度有变化不能代替人工或视觉选片。
+
+预览通过即可用当前页调用 `runWithEgo`，无需等全部候选预览完再逐一重开。每次调用使用不同的空目录。适配器已等待播放器就绪，能匹配笔记中以 HTTP 标注、播放器从同一主机和路径以 HTTPS 请求的视频。保留实际请求的参数，不手动改写链接。
+
+若跳过某条，先看 `skipped` 中的具体原因。仅在播放器尚无媒体请求时，确认已静音起播后在当前页复查一次。分辨率、地址或音轨不匹配时记录原因并补位，避免把相同候选整批反复重跑。
 
 若返回 `needsUser`，按 Ego 指引暂停并交还页面。若返回空 summary，先核对 skipped 和登录状态，不要归档空批次。若只成功一部分，按实际成功数核对清单。确认所有批次结束后按 Ego 指引完成工作区交还。

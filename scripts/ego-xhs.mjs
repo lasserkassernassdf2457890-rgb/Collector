@@ -23,11 +23,12 @@ function validPage(value, id) {
   } catch { return false; }
 }
 
-function mediaPath(value) {
+function mediaUrl(value, { metadata = false } = {}) {
   try {
     const url = new URL(value);
-    if (url.protocol === "https:" && !url.username && !url.password && !url.port &&
-        url.hostname.endsWith(".xhscdn.com") && url.pathname.length > 1) return url.pathname;
+    if ((url.protocol === "https:" || (metadata && url.protocol === "http:")) &&
+        !url.username && !url.password && !url.port &&
+        url.hostname.endsWith(".xhscdn.com") && url.pathname.length > 1) return url;
   } catch { /* Ignore malformed alternatives. */ }
   return null;
 }
@@ -63,32 +64,54 @@ export async function muteEgoPage(page) {
 // Only accept the exact media played by the current post, including when its
 // audio is a separate MP4 track. Never select a recommendation by file size.
 export function playbackStreams(note, evidence, requests) {
+  return matchPlayback(note, evidence, requests).streams;
+}
+
+function matchPlayback(note, evidence, requests) {
   const paths = new Map();
-  for (const url of requests) {
-    const key = mediaPath(url);
-    if (key) paths.set(key, url);
+  const byHostPath = new Map();
+  for (const request of requests) {
+    const url = mediaUrl(request);
+    if (!url) continue;
+    paths.set(url.pathname, request);
+    byHostPath.set(url.hostname + url.pathname, request);
   }
-  const streams = Object.values(note.video?.media?.stream ?? {}).flat().filter(s =>
-    s && paths.has(mediaPath(s.masterUrl)) && s.width === evidence.width &&
-    s.height === evidence.height && s.width > 0 && s.height > 0);
+  if (!paths.size) return { streams: [], reason: "播放器尚无有效的 HTTPS 媒体请求" };
+  const streams = [];
+  let sameSize = false;
+  for (const s of Object.values(note.video?.media?.stream ?? {}).flat()) {
+    if (!s || !(s.width > 0 && s.height > 0) ||
+        s.width !== evidence.width || s.height !== evidence.height) continue;
+    sameSize = true;
+    const meta = mediaUrl(s.masterUrl, { metadata: true });
+    if (!meta) continue;
+    // Legacy HTTP metadata can identify a same-host HTTPS request, never supply
+    // a download URL. Keep the existing CDN edge fallback for HTTPS metadata.
+    const playbackUrl = byHostPath.get(meta.hostname + meta.pathname) ??
+      (meta.protocol === "https:" ? paths.get(meta.pathname) : undefined);
+    if (playbackUrl) streams.push({ ...s, playbackUrl });
+  }
+  if (!sameSize) return { streams: [], reason: "笔记视频信息与播放器分辨率不匹配" };
+  if (!streams.length) return { streams: [], reason: "笔记视频地址与播放器实际请求不匹配" };
   const candidates = streams.filter(s => s.format === "mp4" && s.audioChannels !== 0)
     .map(s => ({
-      url: paths.get(mediaPath(s.masterUrl)), width: s.width, height: s.height,
+      url: s.playbackUrl, width: s.width, height: s.height,
       fps: s.fps, bitrate: s.avgBitrate, totalBytes: s.size, source: "ego-playback",
     }));
   const [muxed] = parser._normalizeAvailableStreams(candidates, referer);
-  if (muxed) return [muxed];
+  if (muxed) return { streams: [muxed] };
   const video = streams.find(s => s.format === "fmp4" && s.audioChannels === 0);
+  if (!video) return { streams: [], reason: "未找到可用的带音轨 MP4 或分离视频轨" };
   const media = typeof note.video?.mediaV2 === "string"
     ? note.video.mediaV2 : JSON.stringify(note.video?.mediaV2 ?? {});
   const audio = [...paths.keys()].filter(key => /\.m4a$/i.test(key) && media.includes(key));
-  if (!video || audio.length !== 1) return [];
-  return [
-    { type: "video", format: "m4s", url: paths.get(mediaPath(video.masterUrl)), referer,
+  if (audio.length !== 1) return { streams: [], reason: "无法确认分离视频对应的唯一音轨" };
+  return { streams: [
+    { type: "video", format: "m4s", url: video.playbackUrl, referer,
       width: video.width, height: video.height, bitrate: video.avgBitrate,
       totalBytes: video.size, source: "ego-playback" },
     { type: "audio", format: "mp4", url: paths.get(audio[0]), referer, source: "ego-playback" },
-  ];
+  ] };
 }
 
 async function readPost(page, target) {
@@ -132,8 +155,8 @@ async function readPost(page, target) {
     } finally { v.pause(); }
   });
   if (!evidence || !validPage(await page.url(), id)) return { reason: "播放或原帖匹配未确认" };
-  const mediaStreams = playbackStreams(note, evidence, evidence.requests);
-  if (!mediaStreams.length) return { reason: "无法匹配播放器画质和音轨" };
+  const { streams: mediaStreams, reason } = matchPlayback(note, evidence, evidence.requests);
+  if (!mediaStreams.length) return { reason };
   const stamp = Number(note.time ?? note.createTime);
   const date = new Date(stamp < 1e12 ? stamp * 1000 : stamp);
   const info = note.interactInfo ?? {};
