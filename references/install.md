@@ -1,6 +1,8 @@
 # 安装和完成提示
 
-将仓库根目录安装到用户技能目录下的 `collector`。使用 Codex 安装器时指定 `--repo lasserkassernassdf2457890-rgb/Collector --path . --name collector`。
+将仓库根目录安装到用户技能目录下的 `collector`。使用 Codex 安装器时指定 `--repo lasserkassernassdf2457890-rgb/Collector --path . --name collector --method download`。
+
+下载压缩包失败，或只拿到顶层文件时，改用 `git clone --depth 1 https://github.com/lasserkassernassdf2457890-rgb/Collector.git collector` 在新的临时目录完整检出。确认 `scripts/ego-xhs.mjs`、`references/quickstart.md`、`agents/openai.yaml` 和测试目录齐全，再将技能文件复制到安装位置，跳过 `.git`。文件不全时不要报告安装成功。
 
 更新时先核对已有的 `collector` 或旧版 `video-batch-download-ego`。备份本地改动，在技能目录外验证新版后再切换，只保留一个 Collector 入口。保留用户数据，不动独立安装的 `video-batch-download`。
 
