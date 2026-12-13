@@ -36,6 +36,8 @@ function mediaUrl(value, { metadata = false } = {}) {
 // Code runs inside the dedicated page, before scripts on subsequent navigations.
 function muteDocument() {
   if (window.__egoXhsMuted) return;
+  // Long search feeds can fill the default timing buffer before a note opens.
+  globalThis.performance?.setResourceTimingBufferSize?.(4000);
   const silence = el => {
     if (!(el instanceof HTMLMediaElement)) return;
     if (!el.muted) el.muted = true;
@@ -76,7 +78,7 @@ function matchPlayback(note, evidence, requests) {
     paths.set(url.pathname, request);
     byHostPath.set(url.hostname + url.pathname, request);
   }
-  if (!paths.size) return { streams: [], reason: "播放器尚无有效的 HTTPS 媒体请求" };
+  if (!paths.size) return { streams: [], missingRequest: true, reason: "播放器尚无有效的 HTTPS 媒体请求" };
   const streams = [];
   let sameSize = false;
   for (const s of Object.values(note.video?.media?.stream ?? {}).flat()) {
@@ -92,7 +94,7 @@ function matchPlayback(note, evidence, requests) {
     if (playbackUrl) streams.push({ ...s, playbackUrl });
   }
   if (!sameSize) return { streams: [], reason: "笔记视频信息与播放器分辨率不匹配" };
-  if (!streams.length) return { streams: [], reason: "笔记视频地址与播放器实际请求不匹配" };
+  if (!streams.length) return { streams: [], missingRequest: true, reason: "笔记视频地址与播放器实际请求不匹配" };
   const candidates = streams.filter(s => s.format === "mp4" && s.audioChannels !== 0)
     .map(s => ({
       url: s.playbackUrl, width: s.width, height: s.height,
@@ -114,10 +116,10 @@ function matchPlayback(note, evidence, requests) {
   ] };
 }
 
-async function readPost(page, target) {
+async function readPost(page, target, afterReload = false) {
   const { id, url, author } = target;
   if (!await confirmedMute(page)) return { needsUser: "无法确认静音，请检查专用页面。" };
-  if (await page.url() !== url) {
+  if (!afterReload && await page.url() !== url) {
     await page.goto(url, { waitUntil: "commit", timeout: 25000 });
   }
   try {
@@ -148,14 +150,21 @@ async function readPost(page, target) {
       if (v.paused) v.play().catch(() => {});
       for (let i = 0; i < 25 && Math.abs(v.currentTime - start) < 0.5; i++)
         await new Promise(resolve => setTimeout(resolve, 100));
-      if (!v.muted || Math.abs(v.currentTime - start) < 0.1) return null;
+      if (!v.muted || v.volume !== 0 || Math.abs(v.currentTime - start) < 0.1) return null;
       return { width: v.videoWidth, height: v.videoHeight, duration: v.duration,
         requests: [...performance.getEntriesByType("resource").map(e => e.name), v.currentSrc]
           .filter(value => /^https:\/\/[\w.-]+\.xhscdn\.com\//i.test(value)) };
     } finally { v.pause(); }
   });
   if (!evidence || !validPage(await page.url(), id)) return { reason: "播放或原帖匹配未确认" };
-  const { streams: mediaStreams, reason } = matchPlayback(note, evidence, evidence.requests);
+  const { streams: mediaStreams, reason, missingRequest } = matchPlayback(note, evidence, evidence.requests);
+  if (missingRequest && !afterReload && await page.url() === url) {
+    // A feed overlay can play from a blob without retaining the media request.
+    // Reload the same address once, then repeat every guard before downloading.
+    if (!await confirmedMute(page)) return { needsUser: "静音失效，已停止。" };
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 });
+    return { ...await readPost(page, target, true), reloaded: true };
+  }
   if (!mediaStreams.length) return { reason };
   const stamp = Number(note.time ?? note.createTime);
   const date = new Date(stamp < 1e12 ? stamp * 1000 : stamp);
@@ -201,7 +210,8 @@ export async function runWithEgo({ page, targets, output, historyIds = [], ffmpe
       queue.push(row);
     }
   }
-  const empty = { exitCode: 1, summary: null, skipped, needsUser: null };
+  const reloaded = [];
+  const empty = { exitCode: 1, summary: null, skipped, reloaded, needsUser: null };
   if (!queue.length) return empty;
   const args = ["--no-transcribe", "--max-attempts", "1", "--output", output];
   if (ffmpegPath) args.push("--ffmpeg-path", ffmpegPath);
@@ -218,6 +228,7 @@ export async function runWithEgo({ page, targets, output, historyIds = [], ffmpe
       if (!/timeout/i.test(error?.name ?? "")) throw new Error("Ego 读取原帖失败，已停止。请检查页面。");
       result = { reason: "原帖加载超时" };
     }
+    if (result.reloaded) reloaded.push(target.id);
     if (result.needsUser) return { ...empty, needsUser: result.needsUser };
     if (result.parsed) prepared.set(result.parsed.sourceUrl, result.parsed);
     else skipped.push({ id: target.id, reason: result.reason });
@@ -243,5 +254,5 @@ export async function runWithEgo({ page, targets, output, historyIds = [], ffmpe
   summary.skipped = skipped;
   await writeBatchSummary(output, summary, { write() {} });
   return { exitCode: summary.completed === summary.total && !skipped.length ? 0 : 1,
-    summary, skipped, needsUser: null };
+    summary, skipped, reloaded, needsUser: null };
 }

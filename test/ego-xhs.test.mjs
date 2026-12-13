@@ -90,18 +90,20 @@ test("muting must be confirmed before navigation", async () => {
   await assert.rejects(muteEgoPage({ cdp() {}, evaluate: () => false }), /静音/);
 });
 
-test("report distinct playback failures without repeating navigation or exposing URLs", async t => {
+test("reload at most once for missing playback requests and keep failure reports private", async t => {
   const output = await mkdtemp(path.join(os.tmpdir(), "ego-playback-"));
   t.after(() => rmdir(output));
   const cases = [
-    [mp4, [], /媒体请求/],
-    [{ ...mp4, width: 720 }, [masterUrl], /分辨率/],
-    [mp4, [masterUrl + ".other"], /视频地址/],
-    [{ ...mp4, format: "fmp4", audioChannels: 0 }, [masterUrl], /唯一音轨/],
+    [mp4, [], /媒体请求/, 1],
+    [{ ...mp4, width: 720 }, [masterUrl], /分辨率/, 0],
+    [mp4, [masterUrl + ".other"], /视频地址/, 1],
+    [{ ...mp4, format: "fmp4", audioChannels: 0 }, [masterUrl], /唯一音轨/, 0],
   ];
-  for (const [stream, requests, expected] of cases) {
+  for (const [stream, requests, expected, count] of cases) {
+    let reloads = 0;
     const page = {
       cdp() {}, url: () => url, waitForFunction() {},
+      async reload() { assert.equal(++reloads, 1); },
       async evaluate(fn, arg) {
         if (arg === id) return note([stream]);
         if (String(fn).includes("loggedIn:")) return { loggedIn: true, ready: true };
@@ -110,9 +112,46 @@ test("report distinct playback failures without repeating navigation or exposing
       },
     };
     const result = await runWithEgo({ page, targets: [target], output });
+    assert.equal(reloads, count);
     assert.equal(result.summary, null);
     assert.match(result.skipped[0].reason, expected);
     assert.doesNotMatch(result.skipped[0].reason, /https?:|xhscdn/);
+  }
+});
+
+test("a same-page retry rechecks login, mute, note identity and author before playing again", async t => {
+  const output = await mkdtemp(path.join(os.tmpdir(), "ego-retry-"));
+  t.after(() => rmdir(output));
+  const current = { ...target, url: url + "?source=example" };
+  for (const change of ["login", "mute", "id", "author"]) {
+    let reloads = 0, plays = 0;
+    const page = {
+      cdp() {}, url: () => current.url, waitForFunction() {},
+      async reload() { assert.equal(++reloads, 1); },
+      async evaluate(fn, arg) {
+        if (arg === id) {
+          const item = note([mp4]);
+          if (reloads && change === "id") item.noteId = "b".repeat(24);
+          if (reloads && change === "author") item.user.nickname = "other";
+          return item;
+        }
+        if (String(fn).includes("loggedIn:")) {
+          return { loggedIn: !(reloads && change === "login"), ready: true };
+        }
+        if (String(fn).includes("v.currentTime")) {
+          plays++;
+          return { ...dimensions, requests: ["https://fe-platform.xhscdn.com/page.js"] };
+        }
+        return !(reloads && change === "mute");
+      },
+    };
+    const result = await runWithEgo({ page, targets: [current], output });
+    assert.equal(result.summary, null);
+    assert.equal(reloads, 1);
+    assert.equal(plays, 1);
+    if (change === "login") assert.match(result.needsUser, /登录/);
+    else if (change === "mute") assert.match(result.needsUser, /静音/);
+    else assert.match(result.skipped[0].reason, /ID|作者/);
   }
 });
 

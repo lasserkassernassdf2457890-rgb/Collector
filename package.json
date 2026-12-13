@@ -1,6 +1,6 @@
 {
   "name": "collector",
-  "version": "4.0.0-ego.4",
+  "version": "4.0.0-ego.5",
   "private": true,
   "type": "module",
   "description": "Video collection for Codex with optional Ego browser integration",
